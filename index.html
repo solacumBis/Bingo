@@ -88,64 +88,83 @@ $('#photoInput').onchange=async e=>{
  const reader=new FileReader();
  reader.onload=async()=>{
   photoData=reader.result;$('#photoPreview').src=photoData;$('#photoPreview').hidden=false;
-  $('#ocrStatus').textContent='Fotografía recibida. Iniciando reconocimiento…';$('#validation').textContent='Preparando la fotografía…';
+  $('#ocrStatus').textContent='Preparando fotografía…';$('#validation').textContent='Analizando las casillas del cartón…';
   let worker=null;
   try{
-   if(!window.Tesseract){$('#ocrStatus').textContent='Error: no se ha cargado el motor de reconocimiento.';throw new Error('No se ha podido cargar el motor OCR. Comprueba la conexión a Internet.');}
+   if(!window.Tesseract)throw new Error('No se ha cargado el motor OCR. Comprueba la conexión a Internet.');
    const img=new Image();
    img.onload=async()=>{
     try{
-     const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
-     const attempts=[];
      worker=await Tesseract.createWorker('eng',1,{logger:m=>{
-      if(m.status==='recognizing text')$('#ocrStatus').textContent='Reconociendo cartón ('+Math.round((m.progress||0)*100)+'%)…';$('#validation').textContent='Reconociendo números…';
+      if(m.status==='recognizing text')$('#ocrStatus').textContent='Leyendo casillas ('+Math.round((m.progress||0)*100)+'%)…';
      }});
-     await worker.setParameters({tessedit_char_whitelist:'0123456789',tessedit_pageseg_mode:Tesseract.PSM.SPARSE_TEXT,preserve_interword_spaces:'1'});
+     await worker.setParameters({
+      tessedit_char_whitelist:'0123456789',
+      tessedit_pageseg_mode:Tesseract.PSM.SINGLE_WORD,
+      user_defined_dpi:'300'
+     });
+     const attempts=[];
      for(const angle of [0,90,180,270]){
       const swap=angle===90||angle===270;
-      canvas.width=swap?img.naturalHeight:img.naturalWidth;
-      canvas.height=swap?img.naturalWidth:img.naturalHeight;
-      ctx.clearRect(0,0,canvas.width,canvas.height);
-      ctx.save();ctx.translate(canvas.width/2,canvas.height/2);ctx.rotate(angle*Math.PI/180);
-      ctx.drawImage(img,-img.naturalWidth/2,-img.naturalHeight/2);ctx.restore();
-      const result=await worker.recognize(canvas.toDataURL('image/jpeg',0.92));
-      const words=(result.data.words||[]).map(w=>({v:Number(String(w.text).replace(/[^0-9]/g,'')),x:(w.bbox.x0+w.bbox.x1)/2,y:(w.bbox.y0+w.bbox.y1)/2,conf:w.confidence||0}))
-       .filter(w=>Number.isInteger(w.v)&&w.v>=1&&w.v<=90&&w.conf>=15&&w.x>canvas.width*0.04&&w.x<canvas.width*0.96&&w.y>canvas.height*0.12&&w.y<canvas.height*0.88);
-      const unique=[];
-      words.sort((a,b)=>b.conf-a.conf).forEach(w=>{if(!unique.some(z=>z.v===w.v&&Math.abs(z.x-w.x)<canvas.width*0.035&&Math.abs(z.y-w.y)<canvas.height*0.04))unique.push(w)});
-      const selected=unique.slice(0,15).sort((a,b)=>a.y-b.y);
-      let groups=[];
-      if(selected.length===15){
-       // Se agrupan las lecturas en tres filas usando la coordenada vertical.
-       const sorted=[...selected].sort((a,b)=>a.y-b.y);
-       groups=[sorted.slice(0,5),sorted.slice(5,10),sorted.slice(10,15)].map(items=>({items,cy:items.reduce((s,w)=>s+w.y,0)/5}));
+      const cw=swap?img.naturalHeight:img.naturalWidth;
+      const ch=swap?img.naturalWidth:img.naturalHeight;
+      const base=document.createElement('canvas');base.width=cw;base.height=ch;
+      const bctx=base.getContext('2d');
+      bctx.translate(cw/2,ch/2);bctx.rotate(angle*Math.PI/180);
+      bctx.drawImage(img,-img.naturalWidth/2,-img.naturalHeight/2);
+      // Zona de las 27 casillas; excluye el borde exterior y el rótulo del cartón.
+      const left=Math.round(cw*.025),top=Math.round(ch*.045);
+      const gridW=Math.round(cw*.95),gridH=Math.round(ch*.815);
+      const values=Array(27).fill(null),confidence=Array(27).fill(0);
+      for(let row=0;row<3;row++){
+       for(let col=0;col<9;col++){
+        const sx=left+Math.round(col*gridW/9),sy=top+Math.round(row*gridH/3);
+        const sw=Math.round(gridW/9),sh=Math.round(gridH/3);
+        const padX=Math.round(sw*.12),padY=Math.round(sh*.12);
+        const crop=document.createElement('canvas');
+        crop.width=240;crop.height=180;
+        const xctx=crop.getContext('2d');
+        xctx.fillStyle='#fff';xctx.fillRect(0,0,crop.width,crop.height);
+        xctx.filter='grayscale(1) contrast(1.7)';
+        xctx.drawImage(base,sx+padX,sy+padY,sw-2*padX,sh-2*padY,12,8,216,164);
+        xctx.filter='none';
+        const result=await worker.recognize(crop);
+        const raw=(result.data.text||'').replace(/[^0-9]/g,'');
+        const n=Number(raw);
+        if(raw.length<=2&&Number.isInteger(n)&&n>=1&&n<=90){
+         values[row*9+col]=n;
+         confidence[row*9+col]=result.data.confidence||0;
+        }
+       }
       }
-      const good=groups.length===3&&new Set(selected.map(w=>w.v)).size===15;
-      attempts.push({angle,words:selected,groups,width:canvas.width,height:canvas.height,good,score:good?selected.reduce((s,w)=>s+w.conf,0):selected.reduce((s,w)=>s+w.conf,0)});
+      const rows=[0,1,2].map(r=>values.slice(r*9,r*9+9).filter(v=>v!==null));
+      const count=values.filter(v=>v!==null).length;
+      let order=0;
+      for(let col=0;col<9;col++){
+       const colVals=values.filter((v,i)=>i%9===col&&v!==null);
+       if(colVals.every((v,i)=>i===0||v>colVals[i-1]))order++;
+      }
+      const validRows=rows.filter(r=>r.length===5).length;
+      const score=count*100+validRows*30+order*3+confidence.reduce((a,b)=>a+b,0)/100;
+      attempts.push({angle,values,count,rows,validRows,order,score});
      }
-     const best=[...attempts].sort((a,b)=>(Number(b.good)-Number(a.good))||b.score-a.score)[0];
-     if(!best||!best.good)throw new Error('No he podido identificar 15 números distintos. Lecturas detectadas: '+(best?.words||[]).map(w=>w.v).join(', ')+'.');
-     const vals=Array(27).fill(null),seen=new Set();
-     best.groups.forEach((g,row)=>{
-      g.items.sort((a,b)=>a.x-b.x).forEach(w=>{
-       const relative=(w.x/best.width-0.06)/0.88;
-       const col=Math.max(0,Math.min(8,Math.round(relative*8)));
-       const i=row*9+col;
-       if(vals[i]!==null||seen.has(w.v))throw new Error('He leído los números, pero alguna columna no queda clara. Corrige las casillas manualmente.');
-       vals[i]=w.v;seen.add(w.v);
-      });
-     });
-     if(seen.size!==15)throw new Error('No se han podido identificar los 15 números con seguridad.');
+     attempts.sort((a,b)=>b.score-a.score);
+     const best=attempts[0];
+     if(!best||best.count<10)throw new Error('Solo he podido leer '+(best?.count||0)+' casillas. Prueba con el cartón más recto, bien iluminado y ocupando casi toda la foto.');
      const inputs=[...$('#editor').querySelectorAll('input')];
-     vals.forEach((v,i)=>inputs[i].value=v||'');
-     $('#ocrStatus').textContent='¡Reconocimiento terminado! Revisa los números.';$('#validation').textContent='¡Cartón reconocido! Revisa los 15 números y sus columnas antes de guardar.';
+     best.values.forEach((v,i)=>inputs[i].value=v===null?'':v);
+     const missing=27-best.count;
+     const rowInfo=best.rows.map((r,i)=>'Fila '+(i+1)+': '+r.length+'/5').join(' · ');
+     $('#ocrStatus').textContent='Lectura terminada: '+best.count+' casillas reconocidas.';
+     $('#validation').textContent='Orientación '+best.angle+'°. '+rowInfo+'. '+(missing?'Completa las casillas vacías y comprueba las columnas.':'Comprueba los números y las columnas antes de guardar.');
     }catch(err){
-     $('#ocrStatus').textContent='No se ha podido completar el reconocimiento.';$('#validation').textContent=(err&&err.message?err.message:'No se ha podido reconocer el cartón.')+' Puedes introducir los números manualmente.';
+     $('#ocrStatus').textContent='No se ha podido completar el reconocimiento.';
+     $('#validation').textContent=(err&&err.message?err.message:'Error OCR.')+' Puedes introducir o corregir los números manualmente.';
     }finally{if(worker)await worker.terminate().catch(()=>{});}
    };
-   img.onerror=()=>{$('#ocrStatus').textContent='Error al abrir la fotografía.';$('#validation').textContent='No se ha podido preparar la fotografía. Prueba con otra imagen.'};
+   img.onerror=()=>{$('#ocrStatus').textContent='Error al abrir la fotografía.';$('#validation').textContent='No se ha podido preparar la fotografía.'};
    img.src=photoData;
-  }catch(err){$('#validation').textContent=(err&&err.message?err.message:'Error al iniciar el reconocimiento.')+' Puedes introducir los números manualmente.'}
+  }catch(err){$('#ocrStatus').textContent='Error al iniciar el reconocimiento.';$('#validation').textContent=(err&&err.message?err.message:'Error OCR.')+' Puedes introducir los números manualmente.'}
  };
  reader.readAsDataURL(f);
 };
