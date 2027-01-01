@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#102a43">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Bingo 90">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Bingo 90</title>
+<style>
+:root{--bg:#f3f6f9;--ink:#172b4d;--muted:#62748a;--green:#138a57;--line:#d8e0e8;--blue:#102a43}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{background:var(--blue);color:white;padding:calc(12px + env(safe-area-inset-top)) 16px 14px;position:sticky;top:0;z-index:5}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px}.brand{font-size:21px;font-weight:800;letter-spacing:.4px}.sub{font-size:12px;opacity:.8;margin-top:3px}
+main{max-width:760px;margin:auto;padding:14px 12px 30px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+button,.filebtn{border:0;border-radius:12px;padding:11px 13px;font-weight:700;font-size:14px;background:#e2eaf2;color:var(--ink);cursor:pointer}
+.primary{background:var(--green);color:white}.dark{background:var(--blue);color:white}.danger{background:#fbe4e4;color:#9e2525}
+button:active{transform:scale(.98)}button:disabled{opacity:.45}
+h2{font-size:16px;margin:17px 2px 9px}.hint{font-size:12px;color:var(--muted);margin:0 2px 10px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:10px}
+.card{background:white;border:1px solid var(--line);border-radius:15px;padding:10px;box-shadow:0 2px 8px #18324a0b}
+.cardhead{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-weight:800;font-size:13px}
+.cardhead small{font-weight:500;color:var(--muted)}
+.bingo{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:3px}
+.cell{aspect-ratio:1/1;display:grid;place-items:center;border-radius:6px;background:#edf2f6;font-weight:750;font-size:clamp(12px,3.8vw,18px);border:1px solid #e1e7ed;min-width:0}
+.cell.empty{background:#fff;border:1px dashed #edf0f3}.cell.hit{background:var(--green);border-color:var(--green);color:white}
+.cardtools{display:flex;justify-content:flex-end;gap:6px;margin-top:8px}.cardtools button{padding:7px 9px;font-size:12px}
+.panel{background:white;border:1px solid var(--line);border-radius:15px;padding:12px;margin-top:14px}
+.paneltop{display:flex;align-items:center;justify-content:space-between;gap:8px}.last{font-size:12px;color:var(--muted)}.last strong{font-size:24px;color:var(--green);margin-left:5px}
+.numbers{display:grid;grid-template-columns:repeat(10,1fr);gap:5px;margin-top:10px}
+.num{padding:9px 0;border-radius:8px;background:#edf2f6;font-size:14px}.num.called{background:var(--green);color:white}.num:disabled{opacity:1}
+.stats{font-size:12px;color:var(--muted)}
+.modal{position:fixed;inset:0;background:#06152399;display:none;align-items:flex-end;justify-content:center;z-index:10;padding:12px}
+.modal.show{display:flex}.sheet{background:white;width:min(100%,600px);border-radius:18px;padding:16px;max-height:92vh;overflow:auto}
+.sheet h3{margin:0 0 5px}.field{width:100%;padding:11px;border:1px solid var(--line);border-radius:10px;font:inherit;margin:7px 0}
+.editor{display:grid;grid-template-columns:repeat(9,1fr);gap:4px;margin:12px 0}.editor input{width:100%;min-width:0;text-align:center;padding:8px 0;border:1px solid var(--line);border-radius:6px;font-weight:700;font-size:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}
+.photo{width:100%;max-height:180px;object-fit:contain;background:#f1f4f7;border-radius:10px;margin-top:8px}
+.emptymsg{padding:22px;text-align:center;color:var(--muted);background:white;border:1px dashed var(--line);border-radius:14px}
+footer{text-align:center;color:var(--muted);font-size:11px;padding:18px}
+</style>
+</head>
+<body>
+<header><div class="top"><div><div class="brand">BINGO 90</div><div class="sub">Control de cartones · 1–90 bolas</div></div><div id="count" class="stats" style="color:#fff">0 números</div></div></header>
+<main>
+ <div class="actions">
+  <button class="primary" id="addCard">＋ Añadir cartón</button>
+  <button id="undo">↶ Deshacer</button>
+  <button class="danger" id="reset">Nueva partida</button>
+ </div>
+ <h2>Mis cartones</h2>
+ <p class="hint">Los números cantados se marcan automáticamente en todos los cartones.</p>
+ <div id="cards" class="cards"></div>
+ <section class="panel">
+  <div class="paneltop"><div><strong>Números cantados</strong><div class="last">Último número <strong id="last">—</strong></div></div><div class="stats" id="progress">0 de 90</div></div>
+  <div class="numbers" id="numbers"></div>
+ </section>
+ <footer>Los cartones y la partida se guardan en este iPhone.</footer>
+</main>
+
+<div class="modal" id="modal"><div class="sheet">
+ <h3 id="modalTitle">Añadir cartón</h3>
+ <p class="hint">Introduce los 15 números respetando su fila y columna. Deja vacías las casillas que no tengan número. Cada fila debe contener 5 números.</p>
+ <label class="filebtn" for="photoInput">📷 Fotografiar / seleccionar cartón</label>
+ <input id="photoInput" type="file" accept="image/*" capture="environment" hidden>
+ <img id="photoPreview" class="photo" hidden alt="Foto del cartón">
+ <input id="cardName" class="field" placeholder="Nombre (por ejemplo, Cartón 1)" maxlength="30">
+ <div class="editor" id="editor"></div>
+ <div class="row"><button id="cancel">Cancelar</button><button class="primary" id="saveCard">Guardar cartón</button></div>
+ <p class="hint" id="validation"></p>
+</div></div>
+<script>
+const $=s=>document.querySelector(s);
+let state=JSON.parse(localStorage.getItem('bingo90-state')||'null')||{cards:[],called:[],history:[]};
+let editing=null, photoData='';
+function persist(){localStorage.setItem('bingo90-state',JSON.stringify(state));render()}
+function makeEditor(values=[]){const el=$('#editor');el.innerHTML='';for(let i=0;i<27;i++){let inp=document.createElement('input');inp.inputMode='numeric';inp.type='number';inp.min=1;inp.max=90;inp.placeholder='·';inp.value=values[i]||'';inp.dataset.i=i;inp.addEventListener('input',()=>{if(inp.value.length>2)inp.value=inp.value.slice(0,2)});el.append(inp)}}
+function openEditor(card){editing=card?.id||null;photoData=card?.photo||'';$('#modalTitle').textContent=card?'Editar cartón':'Añadir cartón';$('#cardName').value=card?.name||`Cartón ${state.cards.length+1}`;makeEditor(card?.nums||[]);$('#photoPreview').hidden=!photoData;if(photoData)$('#photoPreview').src=photoData;$('#validation').textContent='';$('#modal').classList.add('show')}
+function closeEditor(){$('#modal').classList.remove('show');$('#photoInput').value=''}
+$('#addCard').onclick=()=>openEditor(null);$('#cancel').onclick=closeEditor;
+$('#photoInput').onchange=e=>{let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{photoData=r.result;$('#photoPreview').src=photoData;$('#photoPreview').hidden=false;$('#validation').textContent='Foto guardada como referencia. Introduce los números en la cuadrícula para verificar el cartón.'};r.readAsDataURL(f)};
+$('#saveCard').onclick=()=>{let vals=[...$('#editor').querySelectorAll('input')].map(x=>x.value.trim()===''?null:Number(x.value));let nums=vals.filter(x=>x!==null);let rows=[0,1,2].map(r=>vals.slice(r*9,r*9+9).filter(x=>x!==null));let err='';if(nums.length!==15)err=`Has introducido ${nums.length} números; deben ser 15.`;else if(rows.some(x=>x.length!==5))err='Cada una de las 3 filas debe tener exactamente 5 números.';else if(nums.some(x=>!Number.isInteger(x)||x<1||x>90))err='Todos los números deben estar entre 1 y 90.';else if(new Set(nums).size!==15)err='No puede haber números repetidos en un cartón.';else {for(let c=0;c<9;c++){let col=vals.filter((x,i)=>i%9===c&&x!==null);if(col.some((v,i)=>i&&v<=col[i-1])){err='En cada columna, los números deben estar ordenados de menor a mayor.';break}}}
+if(err){$('#validation').textContent=err;return}
+let card={id:editing||crypto.randomUUID(),name:$('#cardName').value||'Cartón',nums:vals,photo:photoData};if(editing)state.cards=state.cards.map(c=>c.id===editing?card:c);else state.cards.push(card);closeEditor();persist()};
+function render(){let wrap=$('#cards');wrap.innerHTML='';if(!state.cards.length)wrap.innerHTML='<div class="emptymsg">Todavía no tienes cartones.<br>Pulsa «Añadir cartón» para empezar.</div>';
+state.cards.forEach((card,idx)=>{let box=document.createElement('div');box.className='card';let head=document.createElement('div');head.className='cardhead';head.innerHTML=`<span>${escapeHtml(card.name)}</span><small>${card.nums.filter(n=>n&&state.called.includes(n)).length}/15 marcados</small>`;box.append(head);let grid=document.createElement('div');grid.className='bingo';card.nums.forEach(n=>{let c=document.createElement('div');c.className='cell'+(!n?' empty':'')+(n&&state.called.includes(n)?' hit':'');c.textContent=n||'';grid.append(c)});box.append(grid);let tools=document.createElement('div');tools.className='cardtools';let edit=document.createElement('button');edit.textContent='Editar';edit.onclick=()=>openEditor(card);let del=document.createElement('button');del.className='danger';del.textContent='Eliminar';del.onclick=()=>{if(confirm('¿Eliminar este cartón?')){state.cards=state.cards.filter(c=>c.id!==card.id);persist()}};tools.append(edit,del);box.append(tools);wrap.append(box)});
+let nums=$('#numbers');nums.innerHTML='';for(let n=1;n<=90;n++){let b=document.createElement('button');b.className='num'+(state.called.includes(n)?' called':'');b.textContent=n;b.disabled=state.called.includes(n);b.onclick=()=>{state.history.push([...state.called]);state.called.push(n);persist()};nums.append(b)}
+$('#count').textContent=`${state.called.length} números`;$('#progress').textContent=`${state.called.length} de 90`;$('#last').textContent=state.called.length?state.called[state.called.length-1]:'—';$('#undo').disabled=!state.history.length;$('#reset').disabled=!state.called.length&&!state.cards.length}
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+$('#undo').onclick=()=>{if(state.history.length){state.called=state.history.pop();persist()}}
+$('#reset').onclick=()=>{if(confirm('¿Empezar una nueva partida? Se borrarán los números cantados, pero se conservarán los cartones.')){state.called=[];state.history=[];persist()}}
+if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+render();
+</script>
+</body></html>
