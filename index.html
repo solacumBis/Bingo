@@ -55,14 +55,13 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:18px}
  </section>
  <div class="actions">
   <button class="primary" id="addCard">＋ Añadir cartón</button>
-  <button id="undo">↶ Deshacer</button>
   <button class="danger" id="reset">Nueva partida</button>
  </div>
  <h2>Mis cartones</h2>
  <p class="hint">Los números cantados se marcan automáticamente en todos los cartones.</p>
  <div id="cards" class="cards"></div>
  <section class="panel">
-  <div class="paneltop"><div><strong>Números cantados</strong><div class="last">Último número <strong id="last">—</strong></div></div><div class="stats" id="progress">0 de 90</div></div>
+  <div class="paneltop"><div><strong>Números cantados</strong><div class="last">Último número <strong id="last">—</strong></div></div><div style="display:flex;align-items:center;gap:8px"><div class="stats" id="progress">0 de 90</div><button id="undo" style="padding:8px 10px">↶ Deshacer</button></div></div>
   <div class="numbers" id="numbers"></div>
  </section>
  <footer>Los cartones y la partida se guardan en este iPhone.</footer>
