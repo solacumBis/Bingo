@@ -54,6 +54,13 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:18px}
  <h2>Mis cartones</h2>
  <p class="hint">Los números cantados se marcan automáticamente en todos los cartones.</p>
  <div id="cards" class="cards"></div>
+ <section class="panel" style="margin-bottom:14px">
+  <div class="paneltop"><div><strong>Premio de línea</strong><div class="hint" style="margin:3px 0 0">El aviso se emitirá una sola vez por partida.</div></div>
+   <select id="lineTarget" class="field" style="width:auto;min-width:145px;margin:0">
+    <option value="1">Una línea</option><option value="2">Dos líneas</option>
+   </select>
+  </div>
+ </section>
  <section class="panel">
   <div class="paneltop"><div><strong>Números cantados</strong><div class="last">Último número <strong id="last">—</strong></div></div><div class="stats" id="progress">0 de 90</div></div>
   <div class="numbers" id="numbers"></div>
@@ -77,6 +84,7 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:18px}
 <script>
 const $=s=>document.querySelector(s);
 let state=JSON.parse(localStorage.getItem('bingo90-state')||'null')||{cards:[],called:[],history:[]};
+state.lineTarget=Number(state.lineTarget)||1;state.lineAnnounced=!!state.lineAnnounced;
 let editing=null, photoData='';
 function persist(){localStorage.setItem('bingo90-state',JSON.stringify(state));render()}
 function makeEditor(values=[]){const el=$('#editor');el.innerHTML='';for(let i=0;i<27;i++){let inp=document.createElement('input');inp.inputMode='numeric';inp.type='number';inp.min=1;inp.max=90;inp.placeholder='·';inp.value=values[i]||'';inp.dataset.i=i;inp.addEventListener('input',()=>{if(inp.value.length>2)inp.value=inp.value.slice(0,2)});el.append(inp)}}
@@ -174,25 +182,26 @@ let card={id:editing||crypto.randomUUID(),name:$('#cardName').value||'Cartón',n
 function render(){let wrap=$('#cards');wrap.innerHTML='';if(!state.cards.length)wrap.innerHTML='<div class="emptymsg">Todavía no tienes cartones.<br>Pulsa «Añadir cartón» para empezar.</div>';
 state.cards.forEach((card,idx)=>{let box=document.createElement('div');box.className='card';let head=document.createElement('div');head.className='cardhead';head.innerHTML=`<span>${escapeHtml(card.name)}</span><small>${card.nums.filter(n=>n&&state.called.includes(n)).length}/15 marcados</small>`;box.append(head);let grid=document.createElement('div');grid.className='bingo';card.nums.forEach(n=>{let c=document.createElement('div');c.className='cell'+(!n?' empty':'')+(n&&state.called.includes(n)?' hit':'');c.textContent=n||'';grid.append(c)});box.append(grid);let tools=document.createElement('div');tools.className='cardtools';let edit=document.createElement('button');edit.textContent='Editar';edit.onclick=()=>openEditor(card);let del=document.createElement('button');del.className='danger';del.textContent='Eliminar';del.onclick=()=>{if(confirm('¿Eliminar este cartón?')){state.cards=state.cards.filter(c=>c.id!==card.id);persist()}};tools.append(edit,del);box.append(tools);wrap.append(box)});
 let nums=$('#numbers');nums.innerHTML='';for(let n=1;n<=90;n++){let b=document.createElement('button');b.className='num'+(state.called.includes(n)?' called':'');b.textContent=n;b.disabled=state.called.includes(n);b.onclick=()=>{
- state.history.push([...state.called]);
+ state.history.push({called:[...state.called],lineAnnounced:state.lineAnnounced});
  state.called.push(n);
  if(!state.alerted)state.alerted={};
  state.cards.forEach(card=>{
-  if(!state.alerted[card.id])state.alerted[card.id]={rows:[],bingo:false};
+  if(!state.alerted[card.id])state.alerted[card.id]={bingo:false};
   const flags=state.alerted[card.id];
-  for(let row=0;row<3;row++){
+  const completedRows=[0,1,2].filter(row=>{
    const rowNums=card.nums.slice(row*9,row*9+9).filter(Boolean);
-   if(rowNums.length===5&&rowNums.every(x=>state.called.includes(x))&&!flags.rows.includes(row)){
-    flags.rows.push(row);
-    playSignal('line');
-    alert('¡LÍNEA!\n'+card.name+' · Fila '+(row+1));
-   }
+   return rowNums.length===5&&rowNums.every(x=>state.called.includes(x));
+  });
+  if(!state.lineAnnounced&&completedRows.length>=state.lineTarget){
+   state.lineAnnounced=true;
+   playSignal('line');
+   alert(state.lineTarget===1?'¡LÍNEA!\\n'+card.name+' ha completado una línea.':'¡DOS LÍNEAS!\\n'+card.name+' ha completado dos líneas.');
   }
   const cardNums=card.nums.filter(Boolean);
   if(cardNums.length===15&&cardNums.every(x=>state.called.includes(x))&&!flags.bingo){
    flags.bingo=true;
    playSignal('bingo');
-   alert('¡BINGO!\n'+card.name+' ha completado los 15 números.');
+   alert('¡BINGO!\\n'+card.name+' ha completado los 15 números.');
   }
  });
  persist()
@@ -221,8 +230,9 @@ function playSignal(type){
  }catch(e){/* El juego sigue funcionando aunque el dispositivo silencie el audio. */}
 }
 function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-$('#undo').onclick=()=>{if(state.history.length){state.called=state.history.pop();persist()}}
-$('#reset').onclick=()=>{if(confirm('¿Empezar una nueva partida? Se borrarán los números cantados, pero se conservarán los cartones.')){state.called=[];state.history=[];state.alerted={};persist()}}
+$('#undo').onclick=()=>{if(state.history.length){const previous=state.history.pop();if(Array.isArray(previous)){state.called=previous}else{state.called=previous.called;state.lineAnnounced=!!previous.lineAnnounced}state.alerted={};persist()}}
+$('#reset').onclick=()=>{if(confirm('¿Empezar una nueva partida? Se borrarán los números cantados, pero se conservarán los cartones.')){state.called=[];state.history=[];state.alerted={};state.lineAnnounced=false;persist()}}
+$('#lineTarget').value=String(state.lineTarget);$('#lineTarget').onchange=e=>{state.lineTarget=Number(e.target.value)||1;state.lineAnnounced=false;persist()};
 if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
 render();
 </script>
