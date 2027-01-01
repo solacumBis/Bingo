@@ -1,4 +1,4 @@
-const CACHE="bingo90-v8";
+const CACHE="bingo90-v11";
 const ASSETS=["./","./index.html","./manifest.webmanifest"];
 self.addEventListener("install",event=>{
  event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS)).then(()=>self.skipWaiting()));
