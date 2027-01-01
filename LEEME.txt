@@ -1,0 +1,13 @@
+BINGO 90 - primera versión PWA
+
+Contenido:
+- index.html: aplicación
+- manifest.webmanifest: configuración instalable
+- sw.js: caché básica para uso offline
+
+Para instalar en iPhone:
+1. Publica estos archivos en un alojamiento HTTPS (por ejemplo GitHub Pages).
+2. Abre la URL en Safari.
+3. Pulsa Compartir > Añadir a pantalla de inicio.
+
+Nota: la captura de la cámara guarda una foto de referencia; en esta versión los números del cartón se introducen y verifican manualmente. El reconocimiento OCR automático de cartones se añadirá en una siguiente iteración.
