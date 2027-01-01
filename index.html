@@ -110,20 +110,17 @@ $('#photoInput').onchange=async e=>{
       ctx.drawImage(img,-img.naturalWidth/2,-img.naturalHeight/2);ctx.restore();
       const result=await worker.recognize(canvas.toDataURL('image/jpeg',0.92));
       const words=(result.data.words||[]).map(w=>({v:Number(String(w.text).replace(/[^0-9]/g,'')),x:(w.bbox.x0+w.bbox.x1)/2,y:(w.bbox.y0+w.bbox.y1)/2,conf:w.confidence||0}))
-       .filter(w=>Number.isInteger(w.v)&&w.v>=1&&w.v<=90&&w.conf>=25);
+       .filter(w=>Number.isInteger(w.v)&&w.v>=1&&w.v<=90&&w.conf>=15&&w.x>bestMargin(canvas.width)&&w.x<canvas.width-bestMargin(canvas.width)&&w.y>canvas.height*0.12&&w.y<canvas.height*0.88);
+      // El OCR puede separar las filas de forma irregular; se agrupan los 15 candidatos por proximidad vertical.
+      function bestMargin(width){return width*0.04}
       words.sort((a,b)=>a.y-b.y);
-      const groups=[];
-      words.forEach(w=>{
-       let g=groups.find(g=>Math.abs(g.cy-w.y)<Math.max(16,canvas.height*0.045));
-       if(!g){g={cy:w.y,items:[]};groups.push(g)}
-       g.items.push(w);g.cy=g.items.reduce((s,z)=>s+z.y,0)/g.items.length;
-      });
-      groups.sort((a,b)=>a.cy-b.cy);
-      const good=groups.length===3&&groups.every(g=>g.items.length===5);
-      attempts.push({angle,words,groups,width:canvas.width,height:canvas.height,good,score:good?words.reduce((s,w)=>s+w.conf,0):0});
-     }
-     const best=attempts.sort((a,b)=>b.score-a.score)[0];
-     if(!best.good)throw new Error('No he podido reconocer las 3 filas de 5 números. Prueba una foto más frontal, enfocada y con el cartón completo.');
+      if(words.length<15)throw new Error('Solo he podido leer '+words.length+' números. Necesito al menos 15; prueba una foto más nítida y cercana.');
+      // Conservamos los 15 candidatos con mayor confianza y los ordenamos por posición vertical.
+      const selected=words.sort((a,b)=>b.conf-a.conf).slice(0,15).sort((a,b)=>a.y-b.y);
+      const groups=[selected.slice(0,5),selected.slice(5,10),selected.slice(10,15)].map(items=>({items,cy:items.reduce((s,w)=>s+w.y,0)/items.length}));
+      groups.forEach(g=>g.items.sort((a,b)=>a.x-b.x));
+      const good=groups.every(g=>g.items.length===5)&&new Set(selected.map(w=>w.v)).size===15;
+      attempts.push({angle,words:selected,groups,width:canvas.width,height:canvas.height,good,score:good?selected.reduce((s,w)=>s+w.conf,0):0});
      const vals=Array(27).fill(null),seen=new Set();
      best.groups.forEach((g,row)=>{
       g.items.sort((a,b)=>a.x-b.x).forEach(w=>{
