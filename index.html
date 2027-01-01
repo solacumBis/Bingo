@@ -83,51 +83,70 @@ function openEditor(card){editing=card?.id||null;photoData=card?.photo||'';$('#m
 function closeEditor(){$('#modal').classList.remove('show');$('#photoInput').value=''}
 $('#addCard').onclick=()=>openEditor(null);$('#cancel').onclick=closeEditor;
 $('#photoInput').onchange=async e=>{
- let f=e.target.files[0];if(!f)return;
- let r=new FileReader();
- r.onload=async()=>{
-  photoData=r.result;$('#photoPreview').src=photoData;$('#photoPreview').hidden=false;
-  $('#validation').textContent='Analizando la fotografía… mantén esta pantalla abierta.';
+ const f=e.target.files[0];if(!f)return;
+ const reader=new FileReader();
+ reader.onload=async()=>{
+  photoData=reader.result;$('#photoPreview').src=photoData;$('#photoPreview').hidden=false;
+  $('#validation').textContent='Preparando la fotografía…';
+  let worker=null;
   try{
    if(!window.Tesseract)throw new Error('No se ha podido cargar el motor OCR. Comprueba la conexión a Internet.');
-   const worker=await Tesseract.createWorker('eng',1,{logger:m=>{
-    if(m.status==='recognizing text')$('#validation').textContent='Reconociendo números: '+Math.round((m.progress||0)*100)+'%';
-   }});
-   await worker.setParameters({tessedit_char_whitelist:'0123456789',tessedit_pageseg_mode:Tesseract.PSM.SPARSE_TEXT});
-   const result=await worker.recognize(photoData);
-   await worker.terminate();
-   const words=(result.data.words||[]).map(w=>({v:Number(String(w.text).replace(/[^0-9]/g,'')),x:(w.bbox.x0+w.bbox.x1)/2,y:(w.bbox.y0+w.bbox.y1)/2,conf:w.confidence||0}))
-    .filter(w=>Number.isInteger(w.v)&&w.v>=1&&w.v<=90&&w.conf>=25);
-   if(words.length<12)throw new Error('He encontrado pocos números. Haz otra foto más cerca, enfocada y con el cartón completo.');
-   words.sort((a,b)=>a.y-b.y);
-   const heights=words.map(w=>Math.max(1,w.y)).sort((a,b)=>a-b);
-   const groups=[];
-   words.forEach(w=>{
-    let g=groups.find(g=>Math.abs(g.cy-w.y)<Math.max(18,($('#photoPreview').naturalHeight||1000)*0.035));
-    if(!g){g={cy:w.y,items:[]};groups.push(g)}
-    g.items.push(w);g.cy=g.items.reduce((s,z)=>s+z.y,0)/g.items.length;
-   });
-   groups.sort((a,b)=>a.cy-b.cy);
-   if(groups.length!==3||groups.some(g=>g.items.length!==5))throw new Error('No he podido separar con seguridad las 3 filas de 5 números. Prueba con una foto frontal, sin sombras y recortada alrededor del cartón.');
-   const all=groups.flatMap(g=>g.items);
-   const minX=Math.min(...all.map(w=>w.x)),maxX=Math.max(...all.map(w=>w.x));
-   const vals=Array(27).fill(null),seen=new Set();
-   groups.forEach((g,row)=>{
-    g.items.sort((a,b)=>a.x-b.x).forEach(w=>{
-     const col=Math.max(0,Math.min(8,Math.round((w.x-minX)/(Math.max(1,maxX-minX))*8)));
-     const i=row*9+col;
-     if(vals[i]!==null||seen.has(w.v))throw new Error('El reconocimiento ha producido posiciones o números duplicados. Corrige el cartón manualmente.');
-     vals[i]=w.v;seen.add(w.v);
-    });
-   });
-   const inputs=[...$('#editor').querySelectorAll('input')];
-   vals.forEach((v,i)=>inputs[i].value=v||'');
-   $('#validation').textContent='He reconocido 15 números. Revisa las casillas: si algún número está mal o desplazado, corrígelo antes de guardar.';
-  }catch(err){
-   $('#validation').textContent=(err&&err.message?err.message:'No se ha podido reconocer el cartón.')+' Puedes introducir los números manualmente.';
-  }
+   const img=new Image();
+   img.onload=async()=>{
+    try{
+     const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+     const attempts=[];
+     worker=await Tesseract.createWorker('eng',1,{logger:m=>{
+      if(m.status==='recognizing text')$('#validation').textContent='Reconociendo cartón ('+Math.round((m.progress||0)*100)+'%)…';
+     }});
+     await worker.setParameters({tessedit_char_whitelist:'0123456789',tessedit_pageseg_mode:Tesseract.PSM.SPARSE_TEXT,preserve_interword_spaces:'1'});
+     for(const angle of [0,90,180,270]){
+      const swap=angle===90||angle===270;
+      canvas.width=swap?img.naturalHeight:img.naturalWidth;
+      canvas.height=swap?img.naturalWidth:img.naturalHeight;
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      ctx.save();ctx.translate(canvas.width/2,canvas.height/2);ctx.rotate(angle*Math.PI/180);
+      ctx.drawImage(img,-img.naturalWidth/2,-img.naturalHeight/2);ctx.restore();
+      const result=await worker.recognize(canvas.toDataURL('image/jpeg',0.92));
+      const words=(result.data.words||[]).map(w=>({v:Number(String(w.text).replace(/[^0-9]/g,'')),x:(w.bbox.x0+w.bbox.x1)/2,y:(w.bbox.y0+w.bbox.y1)/2,conf:w.confidence||0}))
+       .filter(w=>Number.isInteger(w.v)&&w.v>=1&&w.v<=90&&w.conf>=25);
+      words.sort((a,b)=>a.y-b.y);
+      const groups=[];
+      words.forEach(w=>{
+       let g=groups.find(g=>Math.abs(g.cy-w.y)<Math.max(16,canvas.height*0.045));
+       if(!g){g={cy:w.y,items:[]};groups.push(g)}
+       g.items.push(w);g.cy=g.items.reduce((s,z)=>s+z.y,0)/g.items.length;
+      });
+      groups.sort((a,b)=>a.cy-b.cy);
+      const good=groups.length===3&&groups.every(g=>g.items.length===5);
+      attempts.push({angle,words,groups,width:canvas.width,height:canvas.height,good,score:good?words.reduce((s,w)=>s+w.conf,0):0});
+     }
+     const best=attempts.sort((a,b)=>b.score-a.score)[0];
+     if(!best.good)throw new Error('No he podido reconocer las 3 filas de 5 números. Prueba una foto más frontal, enfocada y con el cartón completo.');
+     const vals=Array(27).fill(null),seen=new Set();
+     best.groups.forEach((g,row)=>{
+      g.items.sort((a,b)=>a.x-b.x).forEach(w=>{
+       // El cartón suele ocupar casi todo el ancho de la fotografía; se reserva un pequeño margen exterior.
+       const relative=(w.x/best.width-0.075)/0.85;
+       const col=Math.max(0,Math.min(8,Math.round(relative*8)));
+       const i=row*9+col;
+       if(vals[i]!==null||seen.has(w.v))throw new Error('He leído los números, pero alguna columna no queda clara. Corrige las casillas manualmente.');
+       vals[i]=w.v;seen.add(w.v);
+      });
+     });
+     if(seen.size!==15)throw new Error('No se han podido identificar los 15 números con seguridad.');
+     const inputs=[...$('#editor').querySelectorAll('input')];
+     vals.forEach((v,i)=>inputs[i].value=v||'');
+     $('#validation').textContent='¡Cartón reconocido! Revisa los 15 números y sus columnas antes de guardar.';
+    }catch(err){
+     $('#validation').textContent=(err&&err.message?err.message:'No se ha podido reconocer el cartón.')+' Puedes introducir los números manualmente.';
+    }finally{if(worker)await worker.terminate().catch(()=>{});}
+   };
+   img.onerror=()=>{$('#validation').textContent='No se ha podido preparar la fotografía. Prueba con otra imagen.'};
+   img.src=photoData;
+  }catch(err){$('#validation').textContent=(err&&err.message?err.message:'Error al iniciar el reconocimiento.')+' Puedes introducir los números manualmente.'}
  };
- r.readAsDataURL(f);
+ reader.readAsDataURL(f);
 };
 $('#saveCard').onclick=()=>{let vals=[...$('#editor').querySelectorAll('input')].map(x=>x.value.trim()===''?null:Number(x.value));let nums=vals.filter(x=>x!==null);let rows=[0,1,2].map(r=>vals.slice(r*9,r*9+9).filter(x=>x!==null));let err='';if(nums.length!==15)err=`Has introducido ${nums.length} números; deben ser 15.`;else if(rows.some(x=>x.length!==5))err='Cada una de las 3 filas debe tener exactamente 5 números.';else if(nums.some(x=>!Number.isInteger(x)||x<1||x>90))err='Todos los números deben estar entre 1 y 90.';else if(new Set(nums).size!==15)err='No puede haber números repetidos en un cartón.';else {for(let c=0;c<9;c++){let col=vals.filter((x,i)=>i%9===c&&x!==null);if(col.some((v,i)=>i&&v<=col[i-1])){err='En cada columna, los números deben estar ordenados de menor a mayor.';break}}}
 if(err){$('#validation').textContent=err;return}
