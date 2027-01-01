@@ -66,6 +66,7 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:18px}
  <p class="hint">Introduce los 15 números respetando su fila y columna. Deja vacías las casillas que no tengan número. Cada fila debe contener 5 números.</p>
  <label class="filebtn" for="photoInput">📷 Fotografiar / seleccionar cartón</label>
  <input id="photoInput" type="file" accept="image/*" capture="environment" hidden>
+ <p id="ocrStatus" class="hint" style="font-weight:700;color:#138a57">Esperando una fotografía…</p>
  <img id="photoPreview" class="photo" hidden alt="Foto del cartón">
  <input id="cardName" class="field" placeholder="Nombre (por ejemplo, Cartón 1)" maxlength="30">
  <div class="editor" id="editor"></div>
@@ -79,7 +80,7 @@ let state=JSON.parse(localStorage.getItem('bingo90-state')||'null')||{cards:[],c
 let editing=null, photoData='';
 function persist(){localStorage.setItem('bingo90-state',JSON.stringify(state));render()}
 function makeEditor(values=[]){const el=$('#editor');el.innerHTML='';for(let i=0;i<27;i++){let inp=document.createElement('input');inp.inputMode='numeric';inp.type='number';inp.min=1;inp.max=90;inp.placeholder='·';inp.value=values[i]||'';inp.dataset.i=i;inp.addEventListener('input',()=>{if(inp.value.length>2)inp.value=inp.value.slice(0,2)});el.append(inp)}}
-function openEditor(card){editing=card?.id||null;photoData=card?.photo||'';$('#modalTitle').textContent=card?'Editar cartón':'Añadir cartón';$('#cardName').value=card?.name||`Cartón ${state.cards.length+1}`;makeEditor(card?.nums||[]);$('#photoPreview').hidden=!photoData;if(photoData)$('#photoPreview').src=photoData;$('#validation').textContent='';$('#modal').classList.add('show')}
+function openEditor(card){$('#ocrStatus').textContent='Esperando una fotografía…';editing=card?.id||null;photoData=card?.photo||'';$('#modalTitle').textContent=card?'Editar cartón':'Añadir cartón';$('#cardName').value=card?.name||`Cartón ${state.cards.length+1}`;makeEditor(card?.nums||[]);$('#photoPreview').hidden=!photoData;if(photoData)$('#photoPreview').src=photoData;$('#validation').textContent='';$('#modal').classList.add('show')}
 function closeEditor(){$('#modal').classList.remove('show');$('#photoInput').value=''}
 $('#addCard').onclick=()=>openEditor(null);$('#cancel').onclick=closeEditor;
 $('#photoInput').onchange=async e=>{
@@ -87,17 +88,17 @@ $('#photoInput').onchange=async e=>{
  const reader=new FileReader();
  reader.onload=async()=>{
   photoData=reader.result;$('#photoPreview').src=photoData;$('#photoPreview').hidden=false;
-  $('#validation').textContent='Preparando la fotografía…';
+  $('#ocrStatus').textContent='Fotografía recibida. Iniciando reconocimiento…';$('#validation').textContent='Preparando la fotografía…';
   let worker=null;
   try{
-   if(!window.Tesseract)throw new Error('No se ha podido cargar el motor OCR. Comprueba la conexión a Internet.');
+   if(!window.Tesseract){$('#ocrStatus').textContent='Error: no se ha cargado el motor de reconocimiento.';throw new Error('No se ha podido cargar el motor OCR. Comprueba la conexión a Internet.');}
    const img=new Image();
    img.onload=async()=>{
     try{
      const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
      const attempts=[];
      worker=await Tesseract.createWorker('eng',1,{logger:m=>{
-      if(m.status==='recognizing text')$('#validation').textContent='Reconociendo cartón ('+Math.round((m.progress||0)*100)+'%)…';
+      if(m.status==='recognizing text')$('#ocrStatus').textContent='Reconociendo cartón ('+Math.round((m.progress||0)*100)+'%)…';$('#validation').textContent='Reconociendo números…';
      }});
      await worker.setParameters({tessedit_char_whitelist:'0123456789',tessedit_pageseg_mode:Tesseract.PSM.SPARSE_TEXT,preserve_interword_spaces:'1'});
      for(const angle of [0,90,180,270]){
@@ -137,12 +138,12 @@ $('#photoInput').onchange=async e=>{
      if(seen.size!==15)throw new Error('No se han podido identificar los 15 números con seguridad.');
      const inputs=[...$('#editor').querySelectorAll('input')];
      vals.forEach((v,i)=>inputs[i].value=v||'');
-     $('#validation').textContent='¡Cartón reconocido! Revisa los 15 números y sus columnas antes de guardar.';
+     $('#ocrStatus').textContent='¡Reconocimiento terminado! Revisa los números.';$('#validation').textContent='¡Cartón reconocido! Revisa los 15 números y sus columnas antes de guardar.';
     }catch(err){
-     $('#validation').textContent=(err&&err.message?err.message:'No se ha podido reconocer el cartón.')+' Puedes introducir los números manualmente.';
+     $('#ocrStatus').textContent='No se ha podido completar el reconocimiento.';$('#validation').textContent=(err&&err.message?err.message:'No se ha podido reconocer el cartón.')+' Puedes introducir los números manualmente.';
     }finally{if(worker)await worker.terminate().catch(()=>{});}
    };
-   img.onerror=()=>{$('#validation').textContent='No se ha podido preparar la fotografía. Prueba con otra imagen.'};
+   img.onerror=()=>{$('#ocrStatus').textContent='Error al abrir la fotografía.';$('#validation').textContent='No se ha podido preparar la fotografía. Prueba con otra imagen.'};
    img.src=photoData;
   }catch(err){$('#validation').textContent=(err&&err.message?err.message:'Error al iniciar el reconocimiento.')+' Puedes introducir los números manualmente.'}
  };
