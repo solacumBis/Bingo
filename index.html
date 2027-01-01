@@ -46,6 +46,13 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:18px}
 <body>
 <header><div class="top"><div><div class="brand">BINGO 90</div><div class="sub">Control de cartones · 1–90 bolas</div></div><div id="count" class="stats" style="color:#fff">0 números</div></div></header>
 <main>
+ <section class="panel" style="margin-bottom:14px">
+  <div class="paneltop"><div><strong>Premio de línea</strong><div class="hint" style="margin:3px 0 0">El aviso se emitirá una sola vez por partida.</div></div>
+   <select id="lineTarget" class="field" style="width:auto;min-width:145px;margin:0">
+    <option value="1">Una línea</option><option value="2">Dos líneas</option>
+   </select>
+  </div>
+ </section>
  <div class="actions">
   <button class="primary" id="addCard">＋ Añadir cartón</button>
   <button id="undo">↶ Deshacer</button>
@@ -54,13 +61,6 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:18px}
  <h2>Mis cartones</h2>
  <p class="hint">Los números cantados se marcan automáticamente en todos los cartones.</p>
  <div id="cards" class="cards"></div>
- <section class="panel" style="margin-bottom:14px">
-  <div class="paneltop"><div><strong>Premio de línea</strong><div class="hint" style="margin:3px 0 0">El aviso se emitirá una sola vez por partida.</div></div>
-   <select id="lineTarget" class="field" style="width:auto;min-width:145px;margin:0">
-    <option value="1">Una línea</option><option value="2">Dos líneas</option>
-   </select>
-  </div>
- </section>
  <section class="panel">
   <div class="paneltop"><div><strong>Números cantados</strong><div class="last">Último número <strong id="last">—</strong></div></div><div class="stats" id="progress">0 de 90</div></div>
   <div class="numbers" id="numbers"></div>
