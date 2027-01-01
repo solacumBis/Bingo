@@ -87,11 +87,32 @@ if(err){$('#validation').textContent=err;return}
 let card={id:editing||crypto.randomUUID(),name:$('#cardName').value||'Cartón',nums:vals,photo:photoData};if(editing)state.cards=state.cards.map(c=>c.id===editing?card:c);else state.cards.push(card);closeEditor();persist()};
 function render(){let wrap=$('#cards');wrap.innerHTML='';if(!state.cards.length)wrap.innerHTML='<div class="emptymsg">Todavía no tienes cartones.<br>Pulsa «Añadir cartón» para empezar.</div>';
 state.cards.forEach((card,idx)=>{let box=document.createElement('div');box.className='card';let head=document.createElement('div');head.className='cardhead';head.innerHTML=`<span>${escapeHtml(card.name)}</span><small>${card.nums.filter(n=>n&&state.called.includes(n)).length}/15 marcados</small>`;box.append(head);let grid=document.createElement('div');grid.className='bingo';card.nums.forEach(n=>{let c=document.createElement('div');c.className='cell'+(!n?' empty':'')+(n&&state.called.includes(n)?' hit':'');c.textContent=n||'';grid.append(c)});box.append(grid);let tools=document.createElement('div');tools.className='cardtools';let edit=document.createElement('button');edit.textContent='Editar';edit.onclick=()=>openEditor(card);let del=document.createElement('button');del.className='danger';del.textContent='Eliminar';del.onclick=()=>{if(confirm('¿Eliminar este cartón?')){state.cards=state.cards.filter(c=>c.id!==card.id);persist()}};tools.append(edit,del);box.append(tools);wrap.append(box)});
-let nums=$('#numbers');nums.innerHTML='';for(let n=1;n<=90;n++){let b=document.createElement('button');b.className='num'+(state.called.includes(n)?' called':'');b.textContent=n;b.disabled=state.called.includes(n);b.onclick=()=>{state.history.push([...state.called]);state.called.push(n);persist()};nums.append(b)}
+let nums=$('#numbers');nums.innerHTML='';for(let n=1;n<=90;n++){let b=document.createElement('button');b.className='num'+(state.called.includes(n)?' called':'');b.textContent=n;b.disabled=state.called.includes(n);b.onclick=()=>{
+ state.history.push([...state.called]);
+ state.called.push(n);
+ if(!state.alerted)state.alerted={};
+ state.cards.forEach(card=>{
+  if(!state.alerted[card.id])state.alerted[card.id]={rows:[],bingo:false};
+  const flags=state.alerted[card.id];
+  for(let row=0;row<3;row++){
+   const rowNums=card.nums.slice(row*9,row*9+9).filter(Boolean);
+   if(rowNums.length===5&&rowNums.every(x=>state.called.includes(x))&&!flags.rows.includes(row)){
+    flags.rows.push(row);
+    alert('¡LÍNEA!\n'+card.name+' · Fila '+(row+1));
+   }
+  }
+  const cardNums=card.nums.filter(Boolean);
+  if(cardNums.length===15&&cardNums.every(x=>state.called.includes(x))&&!flags.bingo){
+   flags.bingo=true;
+   alert('¡BINGO!\n'+card.name+' ha completado los 15 números.');
+  }
+ });
+ persist()
+};nums.append(b)}
 $('#count').textContent=`${state.called.length} números`;$('#progress').textContent=`${state.called.length} de 90`;$('#last').textContent=state.called.length?state.called[state.called.length-1]:'—';$('#undo').disabled=!state.history.length;$('#reset').disabled=!state.called.length&&!state.cards.length}
 function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 $('#undo').onclick=()=>{if(state.history.length){state.called=state.history.pop();persist()}}
-$('#reset').onclick=()=>{if(confirm('¿Empezar una nueva partida? Se borrarán los números cantados, pero se conservarán los cartones.')){state.called=[];state.history=[];persist()}}
+$('#reset').onclick=()=>{if(confirm('¿Empezar una nueva partida? Se borrarán los números cantados, pero se conservarán los cartones.')){state.called=[];state.history=[];state.alerted={};persist()}}
 if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
 render();
 </script>
