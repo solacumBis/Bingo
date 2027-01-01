@@ -110,22 +110,25 @@ $('#photoInput').onchange=async e=>{
       ctx.drawImage(img,-img.naturalWidth/2,-img.naturalHeight/2);ctx.restore();
       const result=await worker.recognize(canvas.toDataURL('image/jpeg',0.92));
       const words=(result.data.words||[]).map(w=>({v:Number(String(w.text).replace(/[^0-9]/g,'')),x:(w.bbox.x0+w.bbox.x1)/2,y:(w.bbox.y0+w.bbox.y1)/2,conf:w.confidence||0}))
-       .filter(w=>Number.isInteger(w.v)&&w.v>=1&&w.v<=90&&w.conf>=15&&w.x>bestMargin(canvas.width)&&w.x<canvas.width-bestMargin(canvas.width)&&w.y>canvas.height*0.12&&w.y<canvas.height*0.88);
-      // El OCR puede separar las filas de forma irregular; se agrupan los 15 candidatos por proximidad vertical.
-      function bestMargin(width){return width*0.04}
-      words.sort((a,b)=>a.y-b.y);
-      if(words.length<15)throw new Error('Solo he podido leer '+words.length+' números. Necesito al menos 15; prueba una foto más nítida y cercana.');
-      // Conservamos los 15 candidatos con mayor confianza y los ordenamos por posición vertical.
-      const selected=words.sort((a,b)=>b.conf-a.conf).slice(0,15).sort((a,b)=>a.y-b.y);
-      const groups=[selected.slice(0,5),selected.slice(5,10),selected.slice(10,15)].map(items=>({items,cy:items.reduce((s,w)=>s+w.y,0)/items.length}));
-      groups.forEach(g=>g.items.sort((a,b)=>a.x-b.x));
-      const good=groups.every(g=>g.items.length===5)&&new Set(selected.map(w=>w.v)).size===15;
-      attempts.push({angle,words:selected,groups,width:canvas.width,height:canvas.height,good,score:good?selected.reduce((s,w)=>s+w.conf,0):0});
+       .filter(w=>Number.isInteger(w.v)&&w.v>=1&&w.v<=90&&w.conf>=15&&w.x>canvas.width*0.04&&w.x<canvas.width*0.96&&w.y>canvas.height*0.12&&w.y<canvas.height*0.88);
+      const unique=[];
+      words.sort((a,b)=>b.conf-a.conf).forEach(w=>{if(!unique.some(z=>z.v===w.v&&Math.abs(z.x-w.x)<canvas.width*0.035&&Math.abs(z.y-w.y)<canvas.height*0.04))unique.push(w)});
+      const selected=unique.slice(0,15).sort((a,b)=>a.y-b.y);
+      let groups=[];
+      if(selected.length===15){
+       // Se agrupan las lecturas en tres filas usando la coordenada vertical.
+       const sorted=[...selected].sort((a,b)=>a.y-b.y);
+       groups=[sorted.slice(0,5),sorted.slice(5,10),sorted.slice(10,15)].map(items=>({items,cy:items.reduce((s,w)=>s+w.y,0)/5}));
+      }
+      const good=groups.length===3&&new Set(selected.map(w=>w.v)).size===15;
+      attempts.push({angle,words:selected,groups,width:canvas.width,height:canvas.height,good,score:good?selected.reduce((s,w)=>s+w.conf,0):selected.reduce((s,w)=>s+w.conf,0)});
+     }
+     const best=[...attempts].sort((a,b)=>(Number(b.good)-Number(a.good))||b.score-a.score)[0];
+     if(!best||!best.good)throw new Error('No he podido identificar 15 números distintos. Lecturas detectadas: '+(best?.words||[]).map(w=>w.v).join(', ')+'.');
      const vals=Array(27).fill(null),seen=new Set();
      best.groups.forEach((g,row)=>{
       g.items.sort((a,b)=>a.x-b.x).forEach(w=>{
-       // El cartón suele ocupar casi todo el ancho de la fotografía; se reserva un pequeño margen exterior.
-       const relative=(w.x/best.width-0.075)/0.85;
+       const relative=(w.x/best.width-0.06)/0.88;
        const col=Math.max(0,Math.min(8,Math.round(relative*8)));
        const i=row*9+col;
        if(vals[i]!==null||seen.has(w.v))throw new Error('He leído los números, pero alguna columna no queda clara. Corrige las casillas manualmente.');
