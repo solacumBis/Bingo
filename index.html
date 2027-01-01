@@ -98,18 +98,42 @@ let nums=$('#numbers');nums.innerHTML='';for(let n=1;n<=90;n++){let b=document.c
    const rowNums=card.nums.slice(row*9,row*9+9).filter(Boolean);
    if(rowNums.length===5&&rowNums.every(x=>state.called.includes(x))&&!flags.rows.includes(row)){
     flags.rows.push(row);
+    playSignal('line');
     alert('¡LÍNEA!\n'+card.name+' · Fila '+(row+1));
    }
   }
   const cardNums=card.nums.filter(Boolean);
   if(cardNums.length===15&&cardNums.every(x=>state.called.includes(x))&&!flags.bingo){
    flags.bingo=true;
+   playSignal('bingo');
    alert('¡BINGO!\n'+card.name+' ha completado los 15 números.');
   }
  });
  persist()
 };nums.append(b)}
 $('#count').textContent=`${state.called.length} números`;$('#progress').textContent=`${state.called.length} de 90`;$('#last').textContent=state.called.length?state.called[state.called.length-1]:'—';$('#undo').disabled=!state.history.length;$('#reset').disabled=!state.called.length&&!state.cards.length}
+function playSignal(type){
+ try{
+  const AudioCtx=window.AudioContext||window.webkitAudioContext;
+  if(!AudioCtx)return;
+  const ctx=new AudioCtx();
+  const notes=type==='bingo'?[523.25,659.25,783.99,1046.5]:[740,988];
+  const start=ctx.currentTime+0.03;
+  notes.forEach((freq,i)=>{
+   const osc=ctx.createOscillator();
+   const gain=ctx.createGain();
+   const t=start+i*(type==='bingo'?0.16:0.13);
+   osc.type='sine';
+   osc.frequency.setValueAtTime(freq,t);
+   gain.gain.setValueAtTime(0.0001,t);
+   gain.gain.exponentialRampToValueAtTime(0.22,t+0.025);
+   gain.gain.exponentialRampToValueAtTime(0.0001,t+0.19);
+   osc.connect(gain);gain.connect(ctx.destination);
+   osc.start(t);osc.stop(t+0.21);
+  });
+  setTimeout(()=>ctx.close(),1200);
+ }catch(e){/* El juego sigue funcionando aunque el dispositivo silencie el audio. */}
+}
 function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 $('#undo').onclick=()=>{if(state.history.length){state.called=state.history.pop();persist()}}
 $('#reset').onclick=()=>{if(confirm('¿Empezar una nueva partida? Se borrarán los números cantados, pero se conservarán los cartones.')){state.called=[];state.history=[];state.alerted={};persist()}}
