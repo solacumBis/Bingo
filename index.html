@@ -195,13 +195,13 @@ let nums=$('#numbers');nums.innerHTML='';for(let n=1;n<=90;n++){let b=document.c
   if(!state.lineAnnounced&&completedRows.length>=state.lineTarget){
    state.lineAnnounced=true;
    playSignal('line');
-   alert(state.lineTarget===1?'¡LÍNEA!\\n'+card.name+' ha completado una línea.':'¡DOS LÍNEAS!\\n'+card.name+' ha completado dos líneas.');
+   alert(state.lineTarget===1?'¡LÍNEA!\n'+card.name+' ha completado una línea.':'¡DOS LÍNEAS!\n'+card.name+' ha completado dos líneas.');
   }
   const cardNums=card.nums.filter(Boolean);
   if(cardNums.length===15&&cardNums.every(x=>state.called.includes(x))&&!flags.bingo){
    flags.bingo=true;
    playSignal('bingo');
-   alert('¡BINGO!\\n'+card.name+' ha completado los 15 números.');
+   alert('¡BINGO!\n'+card.name+' ha completado los 15 números.');
   }
  });
  persist()
