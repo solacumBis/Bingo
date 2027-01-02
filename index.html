@@ -39,6 +39,12 @@ h2{font-size:16px;margin:17px 2px 9px}.hint{font-size:12px;color:var(--muted);ma
 .editor{display:grid;grid-template-columns:repeat(9,1fr);gap:4px;margin:12px 0}.editor input{width:100%;min-width:0;text-align:center;padding:8px 0;border:1px solid var(--line);border-radius:6px;font-weight:700;font-size:14px}
 .row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}
 .photo{width:100%;max-height:180px;object-fit:contain;background:#f1f4f7;border-radius:10px;margin-top:8px}
+.cropstage{display:none;position:relative;width:100%;margin-top:10px;overflow:hidden;border-radius:10px;background:#172b4d;touch-action:none}
+.cropstage img{display:block;width:100%;height:auto;max-height:none;object-fit:contain;pointer-events:none}
+.cropbox{position:absolute;left:8%;top:8%;width:84%;height:84%;border:3px solid #16b978;box-shadow:0 0 0 9999px #0008;touch-action:none}
+.crophandle{position:absolute;width:26px;height:26px;border-radius:50%;background:#138a57;border:3px solid white;z-index:2;touch-action:none}
+.crophandle.tl{left:-13px;top:-13px}.crophandle.tr{right:-13px;top:-13px}.crophandle.bl{left:-13px;bottom:-13px}.crophandle.br{right:-13px;bottom:-13px}
+.crophelp{font-size:12px;color:var(--muted);margin:7px 0}
 .emptymsg{padding:22px;text-align:center;color:var(--muted);background:white;border:1px dashed var(--line);border-radius:14px}
 footer{text-align:center;color:var(--muted);font-size:11px;padding:18px}
 </style>
@@ -74,6 +80,9 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:18px}
  <input id="photoInput" type="file" accept="image/*" capture="environment" hidden>
  <p id="ocrStatus" class="hint" style="font-weight:700;color:#138a57">Esperando una fotografía…</p>
  <img id="photoPreview" class="photo" hidden alt="Foto del cartón">
+ <div id="cropStage" class="cropstage"><img id="cropImage" alt="Foto para recortar"><div id="cropBox" class="cropbox"><span class="crophandle tl" data-h="tl"></span><span class="crophandle tr" data-h="tr"></span><span class="crophandle bl" data-h="bl"></span><span class="crophandle br" data-h="br"></span></div></div>
+ <p id="cropHelp" class="crophelp" hidden>Arrastra el marco para moverlo. Usa los círculos de las esquinas para ajustar el recorte.</p>
+ <button type="button" id="recognizePhoto" class="primary" style="width:100%;margin:7px 0" hidden>Reconocer números del recorte</button>
  <input id="cardName" class="field" placeholder="Nombre (por ejemplo, Cartón 1)" maxlength="30">
  <div class="editor" id="editor"></div>
  <div class="row"><button id="cancel">Cancelar</button><button class="primary" id="saveCard">Guardar cartón</button></div>
@@ -90,91 +99,14 @@ function makeEditor(values=[]){const el=$('#editor');el.innerHTML='';for(let i=0
 function openEditor(card){$('#ocrStatus').textContent='Esperando una fotografía…';editing=card?.id||null;photoData=card?.photo||'';$('#modalTitle').textContent=card?'Editar cartón':'Añadir cartón';$('#cardName').value=card?.name||`Cartón ${state.cards.length+1}`;makeEditor(card?.nums||[]);$('#photoPreview').hidden=!photoData;if(photoData)$('#photoPreview').src=photoData;$('#validation').textContent='';$('#modal').classList.add('show')}
 function closeEditor(){$('#modal').classList.remove('show');$('#photoInput').value=''}
 $('#addCard').onclick=()=>openEditor(null);$('#cancel').onclick=closeEditor;
-$('#photoInput').onchange=async e=>{
- const f=e.target.files[0];if(!f)return;
- const reader=new FileReader();
- reader.onload=async()=>{
-  photoData=reader.result;$('#photoPreview').src=photoData;$('#photoPreview').hidden=false;
-  $('#ocrStatus').textContent='Preparando fotografía…';$('#validation').textContent='Analizando las casillas del cartón…';
-  let worker=null;
-  try{
-   if(!window.Tesseract)throw new Error('No se ha cargado el motor OCR. Comprueba la conexión a Internet.');
-   const img=new Image();
-   img.onload=async()=>{
-    try{
-     worker=await Tesseract.createWorker('eng',1,{logger:m=>{
-      if(m.status==='recognizing text')$('#ocrStatus').textContent='Leyendo casillas ('+Math.round((m.progress||0)*100)+'%)…';
-     }});
-     await worker.setParameters({
-      tessedit_char_whitelist:'0123456789',
-      tessedit_pageseg_mode:Tesseract.PSM.SINGLE_WORD,
-      user_defined_dpi:'300'
-     });
-     const attempts=[];
-     for(const angle of [0,90,180,270]){
-      const swap=angle===90||angle===270;
-      const cw=swap?img.naturalHeight:img.naturalWidth;
-      const ch=swap?img.naturalWidth:img.naturalHeight;
-      const base=document.createElement('canvas');base.width=cw;base.height=ch;
-      const bctx=base.getContext('2d');
-      bctx.translate(cw/2,ch/2);bctx.rotate(angle*Math.PI/180);
-      bctx.drawImage(img,-img.naturalWidth/2,-img.naturalHeight/2);
-      // Zona de las 27 casillas; excluye el borde exterior y el rótulo del cartón.
-      const left=Math.round(cw*.025),top=Math.round(ch*.045);
-      const gridW=Math.round(cw*.95),gridH=Math.round(ch*.815);
-      const values=Array(27).fill(null),confidence=Array(27).fill(0);
-      for(let row=0;row<3;row++){
-       for(let col=0;col<9;col++){
-        const sx=left+Math.round(col*gridW/9),sy=top+Math.round(row*gridH/3);
-        const sw=Math.round(gridW/9),sh=Math.round(gridH/3);
-        const padX=Math.round(sw*.12),padY=Math.round(sh*.12);
-        const crop=document.createElement('canvas');
-        crop.width=240;crop.height=180;
-        const xctx=crop.getContext('2d');
-        xctx.fillStyle='#fff';xctx.fillRect(0,0,crop.width,crop.height);
-        xctx.filter='grayscale(1) contrast(1.7)';
-        xctx.drawImage(base,sx+padX,sy+padY,sw-2*padX,sh-2*padY,12,8,216,164);
-        xctx.filter='none';
-        const result=await worker.recognize(crop);
-        const raw=(result.data.text||'').replace(/[^0-9]/g,'');
-        const n=Number(raw);
-        if(raw.length<=2&&Number.isInteger(n)&&n>=1&&n<=90){
-         values[row*9+col]=n;
-         confidence[row*9+col]=result.data.confidence||0;
-        }
-       }
-      }
-      const rows=[0,1,2].map(r=>values.slice(r*9,r*9+9).filter(v=>v!==null));
-      const count=values.filter(v=>v!==null).length;
-      let order=0;
-      for(let col=0;col<9;col++){
-       const colVals=values.filter((v,i)=>i%9===col&&v!==null);
-       if(colVals.every((v,i)=>i===0||v>colVals[i-1]))order++;
-      }
-      const validRows=rows.filter(r=>r.length===5).length;
-      const score=count*100+validRows*30+order*3+confidence.reduce((a,b)=>a+b,0)/100;
-      attempts.push({angle,values,count,rows,validRows,order,score});
-     }
-     attempts.sort((a,b)=>b.score-a.score);
-     const best=attempts[0];
-     if(!best||best.count<10)throw new Error('Solo he podido leer '+(best?.count||0)+' casillas. Prueba con el cartón más recto, bien iluminado y ocupando casi toda la foto.');
-     const inputs=[...$('#editor').querySelectorAll('input')];
-     best.values.forEach((v,i)=>inputs[i].value=v===null?'':v);
-     const missing=27-best.count;
-     const rowInfo=best.rows.map((r,i)=>'Fila '+(i+1)+': '+r.length+'/5').join(' · ');
-     $('#ocrStatus').textContent='Lectura terminada: '+best.count+' casillas reconocidas.';
-     $('#validation').textContent='Orientación '+best.angle+'°. '+rowInfo+'. '+(missing?'Completa las casillas vacías y comprueba las columnas.':'Comprueba los números y las columnas antes de guardar.');
-    }catch(err){
-     $('#ocrStatus').textContent='No se ha podido completar el reconocimiento.';
-     $('#validation').textContent=(err&&err.message?err.message:'Error OCR.')+' Puedes introducir o corregir los números manualmente.';
-    }finally{if(worker)await worker.terminate().catch(()=>{});}
-   };
-   img.onerror=()=>{$('#ocrStatus').textContent='Error al abrir la fotografía.';$('#validation').textContent='No se ha podido preparar la fotografía.'};
-   img.src=photoData;
-  }catch(err){$('#ocrStatus').textContent='Error al iniciar el reconocimiento.';$('#validation').textContent=(err&&err.message?err.message:'Error OCR.')+' Puedes introducir los números manualmente.'}
- };
- reader.readAsDataURL(f);
-};
+let cropGesture=null;
+function cropRect(){const x=$('#cropBox');return {l:parseFloat(x.style.left)||8,t:parseFloat(x.style.top)||8,w:parseFloat(x.style.width)||84,h:parseFloat(x.style.height)||84}}
+function setCrop(l,t,w,h){const x=$('#cropBox');x.style.left=l+'%';x.style.top=t+'%';x.style.width=w+'%';x.style.height=h+'%'}
+$('#cropBox').addEventListener('pointerdown',e=>{e.preventDefault();cropGesture={h:e.target.dataset.h||'move',x:e.clientX,y:e.clientY,r:cropRect()};$('#cropBox').setPointerCapture(e.pointerId)});
+$('#cropBox').addEventListener('pointermove',e=>{if(!cropGesture)return;const rect=$('#cropStage').getBoundingClientRect(),dx=(e.clientX-cropGesture.x)/rect.width*100,dy=(e.clientY-cropGesture.y)/rect.height*100;let {l,t,w,h}=cropGesture.r;const min=20;if(cropGesture.h==='move'){l=Math.max(0,Math.min(100-w,l+dx));t=Math.max(0,Math.min(100-h,t+dy))}else{if(cropGesture.h.includes('l')){const right=l+w;l=Math.max(0,Math.min(right-min,l+dx));w=right-l}if(cropGesture.h.includes('r'))w=Math.max(min,Math.min(100-l,w+dx));if(cropGesture.h.includes('t')){const bottom=t+h;t=Math.max(0,Math.min(bottom-min,t+dy));h=bottom-t}if(cropGesture.h.includes('b'))h=Math.max(min,Math.min(100-t,h+dy))}setCrop(l,t,w,h)});
+$('#cropBox').addEventListener('pointerup',()=>cropGesture=null);$('#cropBox').addEventListener('pointercancel',()=>cropGesture=null);
+$('#photoInput').onchange=e=>{const f=e.target.files&&e.target.files[0];if(!f)return;const reader=new FileReader();reader.onload=()=>{photoData=reader.result;$('#photoPreview').src=photoData;$('#photoPreview').hidden=false;$('#cropImage').src=photoData;$('#cropStage').style.display='block';$('#cropHelp').hidden=false;$('#recognizePhoto').hidden=false;setCrop(8,8,84,84);$('#ocrStatus').textContent='Ajusta el marco verde para incluir solo las 27 casillas.';$('#validation').textContent='Mueve el marco y ajusta sus esquinas antes de reconocer.'};reader.readAsDataURL(f)};
+$('#recognizePhoto').onclick=async()=>{const img=$('#cropImage');if(!img.complete||!img.naturalWidth)return;let worker=null;$('#ocrStatus').textContent='Preparando el recorte…';try{if(!window.Tesseract)throw new Error('No se ha cargado el motor OCR. Comprueba Internet.');const stage=$('#cropStage').getBoundingClientRect(),box=$('#cropBox').getBoundingClientRect(),scaleX=img.naturalWidth/stage.width,scaleY=img.naturalHeight/stage.height,x=Math.max(0,Math.round((box.left-stage.left)*scaleX)),y=Math.max(0,Math.round((box.top-stage.top)*scaleY)),w=Math.min(img.naturalWidth-x,Math.round(box.width*scaleX)),h=Math.min(img.naturalHeight-y,Math.round(box.height*scaleY)),crop=document.createElement('canvas');crop.width=w;crop.height=h;crop.getContext('2d').drawImage(img,x,y,w,h,0,0,w,h);worker=await Tesseract.createWorker('eng',1,{logger:m=>{if(m.status==='recognizing text')$('#ocrStatus').textContent='Leyendo casillas ('+Math.round((m.progress||0)*100)+'%)…'}});await worker.setParameters({tessedit_char_whitelist:'0123456789',tessedit_pageseg_mode:Tesseract.PSM.SINGLE_WORD,user_defined_dpi:'300'});const results=[];for(const angle of [0,90,180,270]){const swap=angle===90||angle===270,rot=document.createElement('canvas');rot.width=swap?h:w;rot.height=swap?w:h;const rc=rot.getContext('2d');rc.translate(rot.width/2,rot.height/2);rc.rotate(angle*Math.PI/180);rc.drawImage(crop,-w/2,-h/2);const vals=Array(27).fill(null);for(let row=0;row<3;row++)for(let col=0;col<9;col++){const cw=rot.width/9,ch=rot.height/3,cell=document.createElement('canvas');cell.width=240;cell.height=180;const cc=cell.getContext('2d');cc.fillStyle='#fff';cc.fillRect(0,0,240,180);const px=cw*.1,py=ch*.1;cc.filter='grayscale(1) contrast(1.7)';cc.drawImage(rot,col*cw+px,row*ch+py,cw-2*px,ch-2*py,8,5,224,170);cc.filter='none';const rr=await worker.recognize(cell),raw=(rr.data.text||'').replace(/[^0-9]/g,''),n=Number(raw);if(raw.length<=2&&n>=1&&n<=90)vals[row*9+col]=n}const count=vals.filter(v=>v!==null).length,rows=[0,1,2].map(r=>vals.slice(r*9,r*9+9).filter(Boolean).length);results.push({vals,count,rows,score:count*100+rows.filter(n=>n===5).length*30})}results.sort((a,b)=>b.score-a.score);const best=results[0];if(best.count<10)throw new Error('Solo se reconocieron '+best.count+' casillas. Ajusta el recorte para abarcar la cuadrícula completa.');[...$('#editor').querySelectorAll('input')].forEach((el,i)=>el.value=best.vals[i]??'');$('#ocrStatus').textContent='Reconocimiento terminado: '+best.count+' casillas.';$('#validation').textContent=best.rows.map((n,i)=>'Fila '+(i+1)+': '+n+'/5').join(' · ')+'. Revisa y corrige antes de guardar.'}catch(err){$('#ocrStatus').textContent='No se pudo reconocer el cartón.';$('#validation').textContent=(err.message||'Error OCR')+' Puedes rellenar las casillas manualmente.'}finally{if(worker)await worker.terminate().catch(()=>{})}};
 $('#saveCard').onclick=()=>{let vals=[...$('#editor').querySelectorAll('input')].map(x=>x.value.trim()===''?null:Number(x.value));let nums=vals.filter(x=>x!==null);let rows=[0,1,2].map(r=>vals.slice(r*9,r*9+9).filter(x=>x!==null));let err='';if(nums.length!==15)err=`Has introducido ${nums.length} números; deben ser 15.`;else if(rows.some(x=>x.length!==5))err='Cada una de las 3 filas debe tener exactamente 5 números.';else if(nums.some(x=>!Number.isInteger(x)||x<1||x>90))err='Todos los números deben estar entre 1 y 90.';else if(new Set(nums).size!==15)err='No puede haber números repetidos en un cartón.';else {for(let c=0;c<9;c++){let col=vals.filter((x,i)=>i%9===c&&x!==null);if(col.some((v,i)=>i&&v<=col[i-1])){err='En cada columna, los números deben estar ordenados de menor a mayor.';break}}}
 if(err){$('#validation').textContent=err;return}
 let card={id:editing||crypto.randomUUID(),name:$('#cardName').value||'Cartón',nums:vals,photo:photoData};if(editing)state.cards=state.cards.map(c=>c.id===editing?card:c);else state.cards.push(card);closeEditor();persist()};
